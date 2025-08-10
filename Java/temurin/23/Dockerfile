@@ -19,7 +19,10 @@ RUN         apt update -y \
                 libfreetype6 \
                 tini \
 				zip \
-				unzip
+				unzip \
+                && apt upgrade -y \
+                && apt clean \
+                && rm -rf /var/lib/apt/lists/*
 
 RUN         rm -rf /usr/bin/dd \
                 && rm -rf /usr/bin/fallocate \
