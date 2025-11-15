@@ -9,8 +9,8 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 # Installing GraalVM JDK 24
 ARG GRAALVM_VERSION=24.0.2
-ARG GRAALVM_PKG=https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-${GRAALVM_VERSION}/graalvm-community-jdk-${GRAALVM_VERSION}_linux-x64_bin.tar.gz
-ARG GRAALVM_FOLDER_NAME=graalvm-community-openjdk-${GRAALVM_VERSION}+11.1
+ARG GRAALVM_PKG=https://download.oracle.com/graalvm/21/latest/graalvm-jdk-21_linux-x64_bin.tar.gz 
+ARG GRAALVM_FOLDER_NAME=graalvm-community-openjdk-${GRAALVM_VERSION}
 
 RUN apt-get update -y \
     && apt-get upgrade -y \
@@ -26,14 +26,17 @@ RUN sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen
 RUN echo ${GRAALVM_PKG}
 RUN cd /usr/local/ \
     && echo "Downloading GraalVM..." && curl --retry 3 -Lfso /tmp/graalvm.tar.gz ${GRAALVM_PKG} \
-    && echo "Extracting GraalVM..." && tar -xzf /tmp/graalvm.tar.gz \
+    && echo "Extracting GraalVM..." \
+    && mkdir -p /opt/graalvm \
+    && tar -xzf /tmp/graalvm.tar.gz --strip-components=1 -C /opt/graalvm \
     && echo "Delete temp file..." && rm /tmp/graalvm.tar.gz
 
-RUN echo "Moving GraalVM..." && mkdir /usr/local/graalvm && mv /usr/local/${GRAALVM_FOLDER_NAME}/* /usr/local/graalvm && rm -rf /usr/local/${GRAALVM_FOLDER_NAME}
-
 RUN echo "Setting GraalVM environment variables..."
-ENV JAVA_HOME=/usr/local/graalvm
-ENV PATH=/usr/local/graalvm/bin:${PATH}
+ENV LANG=en_US.UTF-8
+ENV LANGUAGE=en_US:en
+ENV LC_ALL=en_US.UTF-8
+ENV JAVA_HOME=/opt/graalvm
+ENV PATH=/opt/graalvm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Check if the installation was successful
 RUN java -version 
