@@ -2,13 +2,13 @@ FROM --platform=$TARGETOS/$TARGETARCH amd64/debian
 
 LABEL author="AleForge Support" maintainer="support@mail.aleforge.net"
 LABEL org.opencontainers.image.source="https://github.com/aleforge/containers/"
-LABEL org.opencontainers.image.description="A Docker image to run GraalVM JDK 22 on AleForge Panel (https://panel.aleforge.net)" 
+LABEL org.opencontainers.image.description="A Docker image to run GraalVM JDK 24 on AleForge Panel (https://panel.aleforge.net)" 
 
 # Linux things
 ARG DEBIAN_FRONTEND=noninteractive
 
-# Installing GraalVM JDK 21
-ARG GRAALVM_VERSION=24.0.1
+# Installing GraalVM JDK 24
+ARG GRAALVM_VERSION=24.0.2
 ARG GRAALVM_PKG=https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-${GRAALVM_VERSION}/graalvm-community-jdk-${GRAALVM_VERSION}_linux-x64_bin.tar.gz
 ARG GRAALVM_FOLDER_NAME=graalvm-community-openjdk-${GRAALVM_VERSION}+9.1
 
