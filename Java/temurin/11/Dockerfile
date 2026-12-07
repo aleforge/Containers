@@ -33,6 +33,11 @@ RUN         chmod +x /tmp/distrust-emudhra.sh \
             && /tmp/distrust-emudhra.sh \
             && rm /tmp/distrust-emudhra.sh
 
+COPY        ../../install-mimalloc.sh /tmp/install-mimalloc.sh
+RUN         chmod +x /tmp/install-mimalloc.sh \
+            && /tmp/install-mimalloc.sh \
+            && rm /tmp/install-mimalloc.sh
+
 ## Setup user and working directory
 RUN         useradd -m -d /home/container -s /bin/bash container
 USER        container

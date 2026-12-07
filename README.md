@@ -63,6 +63,9 @@ because these images are tuned to work with our platform and may not function ou
 
 Current images are Java 8, 11, 17, 21, and 25. Older tags stay published and are frozen on their last vendor build.
 
+Temurin images (java-8/11/17/21/25) install Microsoft mimalloc at `/usr/local/lib/libmimalloc.so` for optional `LD_PRELOAD` from the panel Startup Mimalloc toggle (`PTERODACTYL_MIMALLOC_PATH`). Mimalloc is not enabled unless the panel sets `LD_PRELOAD`.
+
+
 #### [Temurin](/Java/Temurin)
 
 Rebuilt from the Adoptium floating tags:
