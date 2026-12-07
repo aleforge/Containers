@@ -1,0 +1,11 @@
+---
+description: Never attribute commits or PRs to Cursor/cursoragent
+alwaysApply: true
+---
+
+# No Cursor Attribution
+
+- Never add `Co-authored-by: Cursor` / `cursoragent@cursor.com` trailers to commits.
+- Never add `Made-with: Cursor` trailers to commits or PR bodies.
+- When committing or opening PRs, use plain messages with no Cursor attribution.
+- If a commit command would include those trailers, strip them before running it.

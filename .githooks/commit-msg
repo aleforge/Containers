@@ -1,0 +1,13 @@
+#!/bin/sh
+# Strip Cursor attribution trailers so cursoragent never reappears as a contributor.
+# Cursor injects these before hooks; stripping here is the reliable fix.
+msg_file="$1"
+tmp_file="$1.tmp.$$"
+
+grep -viE '^(Co-authored-by:[[:space:]]*Cursor([[:space:]]*<[^>]*>)?[[:space:]]*|Made-with:[[:space:]]*Cursor[[:space:]]*)$' "$msg_file" > "$tmp_file" || true
+# Avoid leaving the file empty if something went wrong
+if [ -s "$tmp_file" ] || [ ! -s "$msg_file" ]; then
+  mv "$tmp_file" "$msg_file"
+else
+  rm -f "$tmp_file"
+fi
