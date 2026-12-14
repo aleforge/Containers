@@ -32,7 +32,12 @@ def download_helpers(root):
         fd, temporary = tempfile.mkstemp(prefix=".download-", dir=cache)
         try:
             with os.fdopen(fd, "wb") as stream:
-                with urllib.request.urlopen(source["url"], timeout=60) as response:
+                # Cloudflare on ta-downloads blocks Python's default User-Agent (403).
+                request = urllib.request.Request(
+                    source["url"],
+                    headers={"User-Agent": "AleForge-RenegadeX-Installer/0.1"},
+                )
+                with urllib.request.urlopen(request, timeout=60) as response:
                     shutil.copyfileobj(response, stream)
             with open(temporary, "rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
