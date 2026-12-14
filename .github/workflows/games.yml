@@ -30,6 +30,7 @@ jobs:
           - corekeeper
           - hytale
           - terraria
+          - renegade-x
     steps:
       - uses: actions/checkout@v4
       - name: Set up QEMU
