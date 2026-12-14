@@ -45,15 +45,31 @@ def download_helpers(root):
     return cache
 
 
+def drop_to_volume_user(root):
+    """Wings install runs as root; Wine must not. Match the volume owner (e.g. pterodactyl),
+    not the image's `container` user — runtime uses the Wings system UID."""
+    if os.geteuid() != 0:
+        return
+    uid, gid = root.stat().st_uid, root.stat().st_gid
+    if uid == 0:
+        user = pwd.getpwnam("container")
+        uid, gid = user.pw_uid, user.pw_gid
+    lock = root / ".renx.lock"
+    if lock.exists():
+        lock.unlink()
+    os.chown(root, uid, gid)
+    try:
+        os.initgroups(pwd.getpwuid(uid).pw_name, gid)
+    except KeyError:
+        os.setgroups([gid])
+    os.setgid(gid)
+    os.setuid(uid)
+
+
 def install(root):
     root.mkdir(parents=True, exist_ok=True)
     # Wings' installation container normally runs as root. Wine must not create a root prefix.
-    if os.geteuid() == 0:
-        user = pwd.getpwnam("container")
-        os.chown(root, user.pw_uid, user.pw_gid)
-        os.initgroups(user.pw_name, user.pw_gid)
-        os.setgid(user.pw_gid)
-        os.setuid(user.pw_uid)
+    drop_to_volume_user(root)
     with exclusive(root):
         game = contained(root, root / "game")
         stage = contained(root, root / (".renx-staging-" + uuid.uuid4().hex))
