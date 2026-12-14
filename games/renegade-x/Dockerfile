@@ -36,7 +36,8 @@ ENV HOME=/home/container \
     PYTHONDONTWRITEBYTECODE=1 \
     RENX_IMAGE_VERSION=${RENX_IMAGE_VERSION}
 
-USER container
+# Stay root in the image so Wings install can read /mnt/install/install.sh.
+# Runtime containers still run as the Wings system user (not root).
 WORKDIR /home/container
 EXPOSE 7777/udp 27015/udp
 STOPSIGNAL SIGTERM
