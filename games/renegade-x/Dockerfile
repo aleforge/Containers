@@ -1,6 +1,13 @@
 # Renegade X dedicated server — AleForge Wine runtime + TA patcher installer.
-# Builds as ghcr.io/aleforge/games:renegade-x (see aleforge/Containers).
-FROM ghcr.io/aleforge/wine:10
+# Builds:
+#   ghcr.io/aleforge/games:renegade-x            (runtime, non-root)
+#   ghcr.io/aleforge/games:renegade-x-installer  (Wings install only, root)
+#
+# Same pattern as other AleForge eggs: install runs in a root installer image;
+# the customer runtime container stays USER container / Wings system user.
+# syntax=docker/dockerfile:1.7
+
+FROM ghcr.io/aleforge/wine:10 AS base
 
 LABEL author="AleForge" maintainer="info@aleforge.net"
 LABEL org.opencontainers.image.title="Renegade X"
@@ -8,7 +15,7 @@ LABEL org.opencontainers.image.description="Wine runtime and explicit TA patcher
 LABEL org.opencontainers.image.source="https://github.com/aleforge/containers"
 LABEL org.opencontainers.image.licenses=MIT
 
-ARG RENX_IMAGE_VERSION=0.1.0
+ARG RENX_IMAGE_VERSION=0.1.1
 
 USER root
 RUN mkdir -p /opt/renegade-x /home/container \
@@ -36,9 +43,16 @@ ENV HOME=/home/container \
     PYTHONDONTWRITEBYTECODE=1 \
     RENX_IMAGE_VERSION=${RENX_IMAGE_VERSION}
 
-USER container
 WORKDIR /home/container
 EXPOSE 7777/udp 27015/udp
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/opt/renegade-x/entrypoint.sh"]
 CMD ["start"]
+
+# Wings install: must be root so /mnt/install/install.sh is readable (mode 0700).
+FROM base AS installer
+USER root
+
+# Customer runtime: never root.
+FROM base AS runtime
+USER container
