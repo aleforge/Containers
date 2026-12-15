@@ -12,7 +12,7 @@ on:
 
 jobs:
   push:
-    name: "AleForge-${{ matrix.version }}"
+    name: "AleForge-${{ matrix.tag }}"
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -20,17 +20,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version:
-          - holdfastnaw
-          - rust
-          - palworld
-          - source
-          - aloft
-          - valheim
-          - corekeeper
-          - hytale
-          - terraria
-          - renegade-x
+        include:
+          - context: holdfastnaw
+            tag: holdfastnaw
+          - context: rust
+            tag: rust
+          - context: palworld
+            tag: palworld
+          - context: source
+            tag: source
+          - context: aloft
+            tag: aloft
+          - context: valheim
+            tag: valheim
+          - context: corekeeper
+            tag: corekeeper
+          - context: hytale
+            tag: hytale
+          - context: terraria
+            tag: terraria
+          # Runtime stays non-root; installer is root-only for Wings /mnt/install scripts.
+          - context: renegade-x
+            tag: renegade-x
+            target: runtime
+          - context: renegade-x
+            tag: renegade-x-installer
+            target: installer
     steps:
       - uses: actions/checkout@v4
       - name: Set up QEMU
@@ -46,9 +61,10 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: ./games/${{ matrix.version }}
-          file: ./games/${{ matrix.version }}/Dockerfile
+          context: ./games/${{ matrix.context }}
+          file: ./games/${{ matrix.context }}/Dockerfile
           platforms: linux/amd64
           push: true
+          target: ${{ matrix.target }}
           tags: |
-            ghcr.io/aleforge/games:${{ matrix.version }}
+            ghcr.io/aleforge/games:${{ matrix.tag }}
