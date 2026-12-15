@@ -13,8 +13,22 @@ import threading
 import time
 
 from common import (atomic_write, backup, contained, exclusive, log, prefix_ready,
-                    timestamp, windows_path, wine_environment)
+                    run_program, timestamp, windows_path, wine_environment)
 from configuration import configure, settings
+
+
+def ensure_d3dcompiler_overrides(env, root):
+    """Registry native,builtin for d3dcompiler — required for DefaultMaterial under Wine.
+
+    Runs with WINEDEBUG=-all and waits for wineserver idle so the later UDK process
+    does not attach to a half-initialized wineserver from this reg.exe invocation.
+    """
+    reg_env = env.copy()
+    reg_env["WINEDEBUG"] = "-all"
+    for name in ("d3dcompiler_43", "d3dcompiler_47"):
+        run_program(["wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides",
+                     "/v", name, "/d", "native", "/f"], reg_env, root, 60)
+    run_program(["wineserver", "-w"], reg_env, root, 120)
 
 
 def wire_encode(text):
@@ -97,6 +111,21 @@ class Supervisor:
 
     def request_stop(self, *_):
         self.stop.set()
+
+    def relay_pipe(self, stream, prefix):
+        """Copy Wine stdout/stderr into the panel console (secrets redacted)."""
+        try:
+            for raw in iter(stream.readline, b""):
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line:
+                    self.output(f"{prefix}{line}")
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                stream.close()
+            except OSError:
+                pass
 
     def console(self):
         for line in sys.stdin:
@@ -212,24 +241,49 @@ class Supervisor:
 
     def run(self, env):
         game = contained(self.root, self.root / "game")
+        bin64 = contained(self.root, game / "Binaries" / "Win64")
         logfile = contained(self.root, game / "UDKGame" / "Logs" / "Pterodactyl.log")
         backup(self.root, logfile, self.root / "backups" / ("log-" + timestamp()))
-        atomic_write(logfile, b"")
-        command = ["wine", str(game / "Binaries" / "Win64" / "UDK.exe"), "server",
+        # Truncate in place like the proven manual launch (`: > Pterodactyl.log`).
+        logfile.parent.mkdir(parents=True, exist_ok=True)
+        logfile.write_bytes(b"")
+        env = env.copy()
+        # Never disable mscoree (Wine yolk default is mscoree,mshtml=). UDK hard-imports it.
+        env["WINEDLLOVERRIDES"] = "mshtml="
+        # Quiet by default: err+fix+all to a volume file stalled UDK before ABSLOG opened.
+        env["WINEDEBUG"] = os.environ.get("RENX_WINEDEBUG", "-all")
+        # Keep Wine stdout/stderr off the server volume (manual launch used /tmp/udk.out).
+        wine_log = Path("/tmp/renx-wine-stderr.log")
+        wine_log.write_bytes(b"")
+        # Relative UDK.exe + cwd Binaries/Win64 matches the known-good Wine dedicated start.
+        # Native d3dcompiler (registry) is required; -nullrhi/-opengl are ignored by this build.
+        command = ["wine", "UDK.exe", "server",
                    f'{self.config["START_MAP"]}?maxplayers={self.config["MAX_PLAYERS"]}',
                    f'-port={self.config["SERVER_PORT"]}', "-multihome=0.0.0.0",
+                   "-silent", "-lanplay", "-useallavailablecores",
                    "-unattended", "-nohomedir", "-noautoiniupdate", "-nosound", "-nosplash",
                    "-forcelogflush", "ABSLOG=" + windows_path(logfile)]
         log("Starting the installed game. Automatic updates are disabled.")
-        self.proc = subprocess.Popen(command, cwd=game / "Binaries" / "Win64", env=env,
-                                     stdin=subprocess.DEVNULL, start_new_session=True)
+        if env["WINEDEBUG"] != "-all":
+            log(f"Wine debug channel: {env['WINEDEBUG']} (RENX_WINEDEBUG).")
+        ensure_d3dcompiler_overrides(env, self.root)
+        wine_err = wine_log.open("ab", buffering=0)
+        try:
+            self.proc = subprocess.Popen(command, cwd=str(bin64), env=env,
+                                         stdin=subprocess.DEVNULL, stdout=wine_err,
+                                         stderr=subprocess.STDOUT, start_new_session=True)
+        finally:
+            wine_err.close()
         workers = [threading.Thread(target=self.console, daemon=True),
                    threading.Thread(target=self.rcon, daemon=True),
                    threading.Thread(target=self.tail_log, args=(logfile,), daemon=True)]
+        if env["WINEDEBUG"] != "-all":
+            workers.append(threading.Thread(target=self.tail_log, args=(wine_log,), daemon=True))
         for worker in workers:
             worker.start()
         ready = False
         deadline = time.monotonic() + 600
+        next_heartbeat = time.monotonic() + 30
         try:
             while self.proc.poll() is None and not self.stop.wait(0.1):
                 if not ready and self.map_loaded.is_set() and self.connected.is_set():
@@ -238,12 +292,24 @@ class Supervisor:
                 elif not ready and time.monotonic() > deadline:
                     self.failure = "Startup timed out: no loaded map with an authenticated RCON connection."
                     self.stop.set()
+                elif not ready and time.monotonic() >= next_heartbeat:
+                    try:
+                        abslog_bytes = logfile.stat().st_size if logfile.exists() else 0
+                    except OSError:
+                        abslog_bytes = -1
+                    log(f"Still starting: wine pid={self.proc.pid} abslog={abslog_bytes}B "
+                        f"map={'yes' if self.map_loaded.is_set() else 'no'} "
+                        f"rcon={'yes' if self.connected.is_set() else 'no'}")
+                    next_heartbeat = time.monotonic() + 30
             if self.stop.is_set():
                 self.shutdown(env)
             if self.failure:
                 log(self.failure)
                 return 1
-            return 0 if self.stop.is_set() else (self.proc.returncode or 1)
+            code = 0 if self.stop.is_set() else (self.proc.returncode or 1)
+            if code and not self.stop.is_set():
+                log(f"Wine/UDK exited with code {code}.")
+            return code
         finally:
             self.finished.set()
             for worker in workers[1:]:
