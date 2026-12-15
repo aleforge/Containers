@@ -215,9 +215,13 @@ class Supervisor:
         logfile = contained(self.root, game / "UDKGame" / "Logs" / "Pterodactyl.log")
         backup(self.root, logfile, self.root / "backups" / ("log-" + timestamp()))
         atomic_write(logfile, b"")
+        # -silent/-lanplay match known-working Renegade X Wine dedicated launches.
+        # Native d3dcompiler_* (via winetricks) is required; Wine's compiler cannot
+        # build DefaultMaterial. -nullrhi/-opengl are ignored by this UDK build.
         command = ["wine", str(game / "Binaries" / "Win64" / "UDK.exe"), "server",
                    f'{self.config["START_MAP"]}?maxplayers={self.config["MAX_PLAYERS"]}',
                    f'-port={self.config["SERVER_PORT"]}', "-multihome=0.0.0.0",
+                   "-silent", "-lanplay", "-useallavailablecores",
                    "-unattended", "-nohomedir", "-noautoiniupdate", "-nosound", "-nosplash",
                    "-forcelogflush", "ABSLOG=" + windows_path(logfile)]
         log("Starting the installed game. Automatic updates are disabled.")

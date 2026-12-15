@@ -20,7 +20,7 @@
     "reference_page": "https://forums.totemarts.games/files/file/148-renegade-x/",
     "version_pinned": false
   },
-  "wine_components": ["vcrun2008", "vcrun2010", "d3dx9", "xact", "win10"],
+  "wine_components": ["vcrun2008", "vcrun2010", "d3dx9", "xact", "d3dcompiler_43", "d3dcompiler_47", "win10"],
   "wine_mono": {
     "version": "9.4.0",
     "url": "https://dl.winehq.org/wine/wine-mono/9.4.0/wine-mono-9.4.0-x86.msi",
