@@ -17,43 +17,73 @@ from common import (LOCK, atomic_write, component_stamp, contained, exclusive,
                     windows_path, wine_environment)
 
 
+def _download_file(url, destination, expected_sha256, label):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        with destination.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest == expected_sha256:
+            return
+        raise RuntimeError(f"Cached installer checksum mismatch: {destination.name}. Move it aside before retrying.")
+    log(f"Downloading {label}.")
+    fd, temporary = tempfile.mkstemp(prefix=".download-", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            # Cloudflare on ta-downloads blocks Python's default User-Agent (403).
+            request = urllib.request.Request(
+                url,
+                headers={"User-Agent": "AleForge-RenegadeX-Installer/0.1"},
+            )
+            with urllib.request.urlopen(request, timeout=120) as response:
+                shutil.copyfileobj(response, stream)
+        with open(temporary, "rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != expected_sha256:
+            raise RuntimeError(f"Downloaded {destination.name} does not match sources.lock.json; it will not be executed.")
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def download_helpers(root):
     cache = contained(root, root / ".installer")
     cache.mkdir(exist_ok=True)
     for filename, source in LOCK["downloads"].items():
-        destination = contained(root, cache / filename)
-        if destination.exists():
-            with destination.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            if digest == source["sha256"]:
-                continue
-            raise RuntimeError(f"Cached installer checksum mismatch: .installer/{filename}. Move it aside before retrying.")
-        log(f"Downloading the pinned official helper {filename}.")
-        fd, temporary = tempfile.mkstemp(prefix=".download-", dir=cache)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                with urllib.request.urlopen(source["url"], timeout=60) as response:
-                    shutil.copyfileobj(response, stream)
-            with open(temporary, "rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            if digest != source["sha256"]:
-                raise RuntimeError(f"Downloaded {filename} does not match sources.lock.json; it will not be executed.")
-            os.replace(temporary, destination)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+        _download_file(source["url"], contained(root, cache / filename), source["sha256"],
+                       f"the pinned official helper {filename}")
+    mono = LOCK.get("wine_mono") or {}
+    if mono.get("filename"):
+        _download_file(mono["url"], contained(root, cache / mono["filename"]), mono["sha256"],
+                       f"Wine Mono {mono.get('version', '')}")
     return cache
+
+
+def drop_to_volume_user(root):
+    """Wings install runs as root; Wine must not. Match the volume owner (e.g. pterodactyl),
+    not the image's `container` user — runtime uses the Wings system UID."""
+    if os.geteuid() != 0:
+        return
+    uid, gid = root.stat().st_uid, root.stat().st_gid
+    if uid == 0:
+        user = pwd.getpwnam("container")
+        uid, gid = user.pw_uid, user.pw_gid
+    lock = root / ".renx.lock"
+    if lock.exists():
+        lock.unlink()
+    os.chown(root, uid, gid)
+    try:
+        os.initgroups(pwd.getpwuid(uid).pw_name, gid)
+    except KeyError:
+        os.setgroups([gid])
+    os.setgid(gid)
+    os.setuid(uid)
 
 
 def install(root):
     root.mkdir(parents=True, exist_ok=True)
     # Wings' installation container normally runs as root. Wine must not create a root prefix.
-    if os.geteuid() == 0:
-        user = pwd.getpwnam("container")
-        os.chown(root, user.pw_uid, user.pw_gid)
-        os.initgroups(user.pw_name, user.pw_gid)
-        os.setgid(user.pw_gid)
-        os.setuid(user.pw_uid)
+    drop_to_volume_user(root)
     with exclusive(root):
         game = contained(root, root / "game")
         stage = contained(root, root / (".renx-staging-" + uuid.uuid4().hex))
@@ -76,20 +106,39 @@ def install(root):
             shutil.copytree(contained(root, root / ".wine"), backup_dir / ".wine", symlinks=True)
         # Restore user INIs from the untouched live tree after the patcher finishes.
         # Default*.ini files always come from the newly downloaded release.
+        required_files = ["Binaries/Win64/UDK.exe", "UDKGame/Config/DefaultEngine.ini",
+                          "UDKGame/Config/DefaultGame.ini", "UDKGame/Config/DefaultRenegadeX.ini"]
         with wine_environment(root) as env:
             if prepare_prefix:
                 log("Preparing Wine redistributables. This may take several minutes.")
                 run_program(["wineboot", "--init"], env, root, 180)
                 run_program(["wineserver", "-w"], env, root, 180)
                 run_program(["winetricks", "-q", *LOCK["wine_components"]], env, root, 1800)
+                mono = LOCK.get("wine_mono") or {}
+                if mono.get("filename"):
+                    # UDK.exe hard-imports mscoree; Wine Mono must be present in the prefix.
+                    msi = helpers / mono["filename"]
+                    if not msi.is_file():
+                        raise RuntimeError(f"Wine Mono installer missing: .installer/{mono['filename']}")
+                    log(f"Installing Wine Mono {mono.get('version', '')}.")
+                    run_program(["wine", "msiexec", "/i", windows_path(msi), "/qn"], env, root, 600)
+                    run_program(["wineserver", "-w"], env, root, 180)
                 atomic_write(prefix_marker(root), json.dumps(component_stamp(), indent=2).encode())
             log("Downloading/updating the official renegade_x channel in staging.")
-            run_program(["wine", str(helpers / "tapatcher.exe"), "update", "renegade_x",
-                         windows_path(stage), "-X", windows_path(helpers / "xdelta3.exe"),
-                         "-L", windows_path(stage / "tapatcher.log"), "--progress-mode=plain"],
-                        env, stage, 14400)
-        required_files = ["Binaries/Win64/UDK.exe", "UDKGame/Config/DefaultEngine.ini",
-                          "UDKGame/Config/DefaultGame.ini", "UDKGame/Config/DefaultRenegadeX.ini"]
+            try:
+                run_program(["wine", str(helpers / "tapatcher.exe"), "update", "renegade_x",
+                             windows_path(stage), "-X", windows_path(helpers / "xdelta3.exe"),
+                             "-L", windows_path(stage / "tapatcher.log"), "--progress-mode=plain"],
+                            env, stage, 14400)
+            except RuntimeError as error:
+                # Tapatcher can exit 1 after a successful apply when Wine cannot remove a
+                # non-empty patch/ directory. Keep going if the expected game files exist.
+                if any(not (stage / name).is_file() for name in required_files):
+                    raise
+                log(f"TA patcher exited non-zero after installing files ({error}); continuing.")
+            patch_dir = stage / "patch"
+            if patch_dir.exists():
+                shutil.rmtree(patch_dir, ignore_errors=True)
         if any(not (stage / name).is_file() for name in required_files):
             raise RuntimeError("The patcher did not produce the expected Win64 game layout; staging was retained.")
         old_config = game / "UDKGame" / "Config"

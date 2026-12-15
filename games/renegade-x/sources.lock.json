@@ -21,5 +21,11 @@
     "version_pinned": false
   },
   "wine_components": ["vcrun2008", "vcrun2010", "d3dx9", "xact", "win10"],
-  "notes": "Base image is AleForge Wine 10 (python3, winetricks, xvfb, tini). Winetricks verifies its own upstream redistributables during installation. The TA patcher selects and verifies game content; the reference game version is not a content lock. Packaging scripts originated from Draakoor/renegade-x-pterodactyl (MIT)."
+  "wine_mono": {
+    "version": "9.4.0",
+    "url": "https://dl.winehq.org/wine/wine-mono/9.4.0/wine-mono-9.4.0-x86.msi",
+    "sha256": "cf6173ae94b79e9de13d9a74cdb2560a886fc3d271f9489acb1cfdbd961cacb2",
+    "filename": "wine-mono-9.4.0-x86.msi"
+  },
+  "notes": "Base image is AleForge Wine 10 (python3, winetricks, xvfb, tini). UDK requires Wine Mono (mscoree); do not disable mscoree via WINEDLLOVERRIDES. Winetricks verifies its own upstream redistributables during installation. The TA patcher selects and verifies game content; the reference game version is not a content lock. Packaging scripts originated from Draakoor/renegade-x-pterodactyl (MIT)."
 }

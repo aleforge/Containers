@@ -8,7 +8,7 @@ LABEL org.opencontainers.image.description="Wine runtime and explicit TA patcher
 LABEL org.opencontainers.image.source="https://github.com/aleforge/containers"
 LABEL org.opencontainers.image.licenses=MIT
 
-ARG RENX_IMAGE_VERSION=0.1.0
+ARG RENX_IMAGE_VERSION=0.1.5
 
 USER root
 RUN mkdir -p /opt/renegade-x /home/container \
@@ -29,7 +29,7 @@ ENV HOME=/home/container \
     WINEARCH=win64 \
     WINEPREFIX=/home/container/.wine \
     WINEDEBUG=-all \
-    WINEDLLOVERRIDES="mscoree,mshtml=" \
+    WINEDLLOVERRIDES="mshtml=" \
     AUTO_UPDATE=0 \
     LANG=en_US.UTF-8 \
     PYTHONUNBUFFERED=1 \

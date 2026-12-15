@@ -73,7 +73,12 @@ def prefix_marker(root):
 
 
 def component_stamp():
-    return {"base": LOCK["base_image"], "components": LOCK["wine_components"]}
+    mono = LOCK.get("wine_mono") or {}
+    return {
+        "base": LOCK["base_image"],
+        "components": LOCK["wine_components"],
+        "wine_mono": mono.get("version"),
+    }
 
 
 def prefix_ready(root):
@@ -86,7 +91,7 @@ def prefix_ready(root):
 def wine_environment(root):
     env = os.environ.copy()
     env.update(HOME=str(root), WINEPREFIX=str(contained(root, root / ".wine")),
-               WINEARCH="win64", WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml=")
+               WINEARCH="win64", WINEDEBUG="-all", WINEDLLOVERRIDES="mshtml=")
     # Xvfb chooses a free display and reports it through this pipe. No TCP listener.
     read_fd, write_fd = os.pipe()
     xvfb = subprocess.Popen(["Xvfb", "-displayfd", str(write_fd), "-screen", "0",
