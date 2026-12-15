@@ -92,6 +92,12 @@ def wine_environment(root):
     env = os.environ.copy()
     env.update(HOME=str(root), WINEPREFIX=str(contained(root, root / ".wine")),
                WINEARCH="win64", WINEDEBUG="-all", WINEDLLOVERRIDES="mshtml=")
+    # Non-root Xvfb cannot create this directory; without it Wine cannot attach to the display.
+    x11_unix = Path("/tmp/.X11-unix")
+    try:
+        x11_unix.mkdir(mode=0o1777, exist_ok=True)
+    except OSError:
+        pass
     # Xvfb chooses a free display and reports it through this pipe. No TCP listener.
     read_fd, write_fd = os.pipe()
     xvfb = subprocess.Popen(["Xvfb", "-displayfd", str(write_fd), "-screen", "0",
