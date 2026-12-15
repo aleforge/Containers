@@ -145,17 +145,21 @@ def replace_values(text, section_name, replacements):
 
 def configure(root, config):
     game = contained(root, root / "game")
+    # Coerce to strings so INI lines are stable and RconPort is never left at the shipped -1.
     updates = {
         "Game": {
             "Engine.GameReplicationInfo": {"ServerName": '"' + config["SERVER_NAME"] + '"'},
-            "Engine.GameInfo": {"MaxPlayers": config["MAX_PLAYERS"]},
+            "Engine.GameInfo": {"MaxPlayers": str(config["MAX_PLAYERS"])},
             "Engine.AccessControl": {"AdminPassword": config["ADMIN_PASSWORD"],
                                      "GamePassword": config["SERVER_PASSWORD"]},
         },
-        "Engine": {"OnlineSubsystemSteamworks.OnlineSubsystemSteamworks": {"QueryPort": config["QUERY_PORT"]}},
-        "RenegadeX": {"RenX_Game.Rx_Rcon": {"bEnableRcon": "True", "RconPort": config["RCON_PORT"]}},
+        "Engine": {"OnlineSubsystemSteamworks.OnlineSubsystemSteamworks": {
+            "QueryPort": str(config["QUERY_PORT"])}},
+        "RenegadeX": {"RenX_Game.Rx_Rcon": {
+            "bEnableRcon": "True", "RconPort": str(config["RCON_PORT"])}},
     }
     backup_dir = contained(root, root / "backups" / ("config-" + timestamp()))
+    changed = []
     for kind, sections in updates.items():
         path = contained(root, game / "UDKGame" / "Config" / f"UDK{kind}.ini")
         if path.exists():
@@ -175,4 +179,8 @@ def configure(root, config):
         if data != original:
             backup(root, path, backup_dir)
             atomic_write(path, data)
-    log("Server settings applied; existing changed INIs were backed up.")
+            changed.append(path.name)
+    if changed:
+        log(f"Server settings applied ({', '.join(changed)}).")
+    else:
+        log("Server settings already up to date.")

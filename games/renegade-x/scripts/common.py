@@ -101,6 +101,11 @@ def wine_environment(root):
     env.pop("TZ", None)
     env.pop("SERVER_TIMEZONE", None)
     env["TZ"] = "UTC"
+    # UDK/Wine shader paths land under HOME/.cache; empty HOME produced "//.cache" failures.
+    try:
+        (root / ".cache").mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
     # Non-root Xvfb cannot create this directory; without it Wine cannot attach to the display.
     x11_unix = Path("/tmp/.X11-unix")
     try:

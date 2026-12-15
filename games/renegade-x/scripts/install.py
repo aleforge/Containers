@@ -7,8 +7,10 @@ from pathlib import Path
 import pwd
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import uuid
 
@@ -78,6 +80,100 @@ def drop_to_volume_user(root):
         os.setgroups([gid])
     os.setgid(gid)
     os.setuid(uid)
+
+
+def prepare_runtime_dirs(root):
+    for relative in (".cache",
+                     "game/UDKGame/Logs",
+                     "game/Engine/Shaders/WorkingDirectory"):
+        (root / relative).mkdir(parents=True, exist_ok=True)
+
+
+def seed_default_rcon_port(game, port=7779):
+    """Ship UDKRenegadeX.ini with a listen port; Default* still has RconPort=-1."""
+    path = game / "UDKGame" / "Config" / "UDKRenegadeX.ini"
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    if "RconPort=-1" not in text and f"RconPort={port}" in text:
+        return
+    updated = text.replace("RconPort=-1", f"RconPort={port}", 1)
+    if updated == text:
+        return
+    atomic_write(path, updated.encode("utf-8"))
+    log(f"Seeded RconPort={port} in UDKRenegadeX.ini (runtime configure may override).")
+
+
+def warm_first_boot(root, helpers):
+    """Run one dedicated UDK start under runtime Wine overrides so panel first start is warm.
+
+    Fresh prefixes hang at abslog=0 until UDK has completed one successful launch. Doing that
+    during install (then wineserver -k) makes the customer's first Start reliable.
+    """
+    prepare_runtime_dirs(root)
+    game = contained(root, root / "game")
+    bin64 = contained(root, game / "Binaries" / "Win64")
+    logfile = contained(root, game / "UDKGame" / "Logs" / "Pterodactyl.log")
+    seed_default_rcon_port(game)
+    with wine_environment(root) as env:
+        log("Re-applying native d3dcompiler overrides with runtime DLL overrides.")
+        for name in ("d3dcompiler_43", "d3dcompiler_47"):
+            run_program(["wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides",
+                         "/v", name, "/d", "native", "/f"], env, root, 60)
+        run_program(["wineserver", "-w"], env, root, 120)
+        mono = LOCK.get("wine_mono") or {}
+        if mono.get("filename"):
+            msi = helpers / mono["filename"]
+            if msi.is_file():
+                log("Re-registering Wine Mono with mscoree enabled (runtime overrides).")
+                run_program(["wine", "msiexec", "/i", windows_path(msi), "/qn"], env, root, 600)
+                run_program(["wineserver", "-w"], env, root, 300)
+        logfile.write_bytes(b"")
+        log("Warming the Wine prefix (one-shot dedicated start; this can take a few minutes).")
+        # Internal-only warm-up port; install container is not the live game allocation.
+        command = [
+            "wine", "UDK.exe", "server", "CNC-Field?maxplayers=40",
+            "-port=7777", "-multihome=127.0.0.1",
+            "-silent", "-lanplay", "-useallavailablecores",
+            "-unattended", "-nohomedir", "-noautoiniupdate", "-nosound", "-nosplash",
+            "-forcelogflush", "ABSLOG=" + windows_path(logfile),
+        ]
+        proc = subprocess.Popen(command, cwd=str(bin64), env=env, start_new_session=True,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 180
+        opened = False
+        try:
+            while time.monotonic() < deadline:
+                if logfile.exists() and logfile.stat().st_size > 0:
+                    blob = logfile.read_bytes()
+                    if b"Log file open" in blob or b"Bringing World" in blob or b"MAP" in blob:
+                        opened = True
+                        break
+                if proc.poll() is not None:
+                    break
+                time.sleep(2)
+        finally:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait(timeout=5)
+            subprocess.run(["wineserver", "-k"], env=env, timeout=10, check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not opened:
+            raise RuntimeError(
+                "First-boot warm-up did not open the UDK log within 180s; "
+                "the Wine prefix may be unhealthy. Reinstall or check Wine Mono/d3dcompiler.")
+        log("First-boot warm-up succeeded (UDK log opened).")
 
 
 def install(root):
@@ -173,6 +269,8 @@ def install(root):
             if (backup_dir / "game").exists() and not game.exists():
                 (backup_dir / "game").rename(game)
             raise
+        # Cold prefixes hang UDK at abslog=0 until one dedicated start succeeds; do that here.
+        warm_first_boot(root, helpers)
         log("Installation complete. No game server has been started.")
         if backup_dir.exists():
             log(f"Previous game files: {backup_dir.relative_to(root)}")

@@ -17,12 +17,27 @@ from common import (atomic_write, backup, contained, exclusive, log, prefix_read
 from configuration import configure, settings
 
 
-def ensure_d3dcompiler_overrides(env, root):
-    """Registry native,builtin for d3dcompiler — required for DefaultMaterial under Wine.
+def d3dcompiler_overrides_present(root):
+    """True when the prefix already has native d3dcompiler overrides from install/warm-up."""
+    user_reg = root / ".wine" / "user.reg"
+    if not user_reg.is_file():
+        return False
+    try:
+        text = user_reg.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    return ('"d3dcompiler_43"="native"' in text and '"d3dcompiler_47"="native"' in text) or (
+        '"*d3dcompiler_43"="native"' in text and '"*d3dcompiler_47"="native"' in text)
 
-    Runs with WINEDEBUG=-all and waits for wineserver idle so the later UDK process
-    does not attach to a half-initialized wineserver from this reg.exe invocation.
+
+def ensure_d3dcompiler_overrides(env, root):
+    """Registry native for d3dcompiler — required for DefaultMaterial under Wine.
+
+    Skip when install/warm-up already wrote the keys so first start does not spawn an
+    extra wine/reg wineserver before UDK. When needed, wait for wineserver idle first.
     """
+    if d3dcompiler_overrides_present(root):
+        return
     reg_env = env.copy()
     reg_env["WINEDEBUG"] = "-all"
     for name in ("d3dcompiler_43", "d3dcompiler_47"):
