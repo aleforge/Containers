@@ -90,8 +90,17 @@ def prefix_ready(root):
 @contextlib.contextmanager
 def wine_environment(root):
     env = os.environ.copy()
+    # Never disable mscoree: UDK.exe hard-imports it. Prefer native d3dcompiler for shaders
+    # via registry (native,builtin). Keep WINEDLLOVERRIDES to mshtml= only — a native-only
+    # (=n) override here hung UDK before ABSLOG opened; the proven launch used registry.
     env.update(HOME=str(root), WINEPREFIX=str(contained(root, root / ".wine")),
-               WINEARCH="win64", WINEDEBUG="-all", WINEDLLOVERRIDES="mshtml=")
+               WINEARCH="win64", WINEDEBUG="-all",
+               WINEDLLOVERRIDES="mshtml=")
+    # Wings sets TZ from the server timezone. America/New_York (and likely other zoneinfo
+    # names) hangs this UDK build under Wine before ABSLOG opens; UTC is fine.
+    env.pop("TZ", None)
+    env.pop("SERVER_TIMEZONE", None)
+    env["TZ"] = "UTC"
     # Non-root Xvfb cannot create this directory; without it Wine cannot attach to the display.
     x11_unix = Path("/tmp/.X11-unix")
     try:

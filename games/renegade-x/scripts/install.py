@@ -114,6 +114,11 @@ def install(root):
                 run_program(["wineboot", "--init"], env, root, 180)
                 run_program(["wineserver", "-w"], env, root, 180)
                 run_program(["winetricks", "-q", *LOCK["wine_components"]], env, root, 1800)
+                # Force native d3dcompiler so DefaultMaterial can compile under Wine.
+                run_program(["wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides",
+                             "/v", "d3dcompiler_43", "/d", "native", "/f"], env, root, 60)
+                run_program(["wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides",
+                             "/v", "d3dcompiler_47", "/d", "native", "/f"], env, root, 60)
                 mono = LOCK.get("wine_mono") or {}
                 if mono.get("filename"):
                     # UDK.exe hard-imports mscoree; Wine Mono must be present in the prefix.
