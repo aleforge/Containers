@@ -111,14 +111,19 @@ def install(root):
         with wine_environment(root) as env:
             if prepare_prefix:
                 log("Preparing Wine redistributables. This may take several minutes.")
-                run_program(["wineboot", "--init"], env, root, 180)
-                run_program(["wineserver", "-w"], env, root, 180)
-                run_program(["winetricks", "-q", *LOCK["wine_components"]], env, root, 1800)
+                # Wine 10 wineboot hangs with WINEDLLOVERRIDES=mshtml= (mscoree enabled).
+                # Bootstrap with the yolk default, then install Mono into the prefix; runtime
+                # re-enables mscoree via mshtml= only.
+                boot_env = env.copy()
+                boot_env["WINEDLLOVERRIDES"] = "mscoree,mshtml="
+                run_program(["wineboot", "--init"], boot_env, root, 600)
+                run_program(["wineserver", "-w"], boot_env, root, 300)
+                run_program(["winetricks", "-q", *LOCK["wine_components"]], boot_env, root, 1800)
                 # Force native d3dcompiler so DefaultMaterial can compile under Wine.
                 run_program(["wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides",
-                             "/v", "d3dcompiler_43", "/d", "native", "/f"], env, root, 60)
+                             "/v", "d3dcompiler_43", "/d", "native", "/f"], boot_env, root, 60)
                 run_program(["wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides",
-                             "/v", "d3dcompiler_47", "/d", "native", "/f"], env, root, 60)
+                             "/v", "d3dcompiler_47", "/d", "native", "/f"], boot_env, root, 60)
                 mono = LOCK.get("wine_mono") or {}
                 if mono.get("filename"):
                     # UDK.exe hard-imports mscoree; Wine Mono must be present in the prefix.
@@ -126,10 +131,12 @@ def install(root):
                     if not msi.is_file():
                         raise RuntimeError(f"Wine Mono installer missing: .installer/{mono['filename']}")
                     log(f"Installing Wine Mono {mono.get('version', '')}.")
-                    run_program(["wine", "msiexec", "/i", windows_path(msi), "/qn"], env, root, 600)
-                    run_program(["wineserver", "-w"], env, root, 180)
+                    # msiexec only needs to unpack Mono; keep boot overrides for reliability.
+                    run_program(["wine", "msiexec", "/i", windows_path(msi), "/qn"], boot_env, root, 600)
+                    run_program(["wineserver", "-w"], boot_env, root, 300)
                 atomic_write(prefix_marker(root), json.dumps(component_stamp(), indent=2).encode())
             log("Downloading/updating the official renegade_x channel in staging.")
+            # Tapatcher is a native PE; keep runtime overrides (mscoree enabled).
             try:
                 run_program(["wine", str(helpers / "tapatcher.exe"), "update", "renegade_x",
                              windows_path(stage), "-X", windows_path(helpers / "xdelta3.exe"),
