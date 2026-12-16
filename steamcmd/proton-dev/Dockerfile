@@ -128,14 +128,14 @@ ENV DISPLAY_DEPTH=24
 ENV PROTON_USE_XALIA=0
 
 # -----------------------------
-# RCON CLI installation (latest release)
+# RCON CLI (pinned — match other steamcmd images; fail the build if missing)
 # -----------------------------
 RUN set -eux; cd /tmp; \
-    RCON_LATEST=$(curl -sSf https://api.github.com/repos/gorcon/rcon-cli/releases/latest 2>&1 | jq -r '.assets[] | select(.name | contains("amd64_linux")) | .browser_download_url' | head -n1) || true; \
-    if [ -n "$RCON_LATEST" ]; then \
-        curl -sSL "$RCON_LATEST" -o rcon.tar.gz && tar -xzf rcon.tar.gz && \
-        mv rcon-*-amd64_linux/rcon /usr/local/bin/ 2>/dev/null && chmod +x /usr/local/bin/rcon || true; \
-    fi; \
+    curl -sSL https://github.com/gorcon/rcon-cli/releases/download/v0.10.3/rcon-0.10.3-amd64_linux.tar.gz -o rcon.tar.gz; \
+    tar -xzf rcon.tar.gz; \
+    mv rcon-0.10.3-amd64_linux/rcon /usr/local/bin/rcon; \
+    chmod +x /usr/local/bin/rcon; \
+    /usr/local/bin/rcon --version; \
     rm -rf /tmp/*
 
 # `proton` wrapper prefers the writable copy installed by the dev entrypoint.

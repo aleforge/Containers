@@ -154,15 +154,15 @@ ENV DISPLAY_DEPTH=24
 ENV PROTON_USE_XALIA=0
 
 # -----------------------------
-# RCON CLI installation (latest, dynamisch)
+# RCON CLI (pinned — do not soft-fail; Dec 2026 "latest" API fetch
+# silently dropped /usr/local/bin/rcon from steamcmd:proton)
 # -----------------------------
-# RCON CLI installation (latest release) - uses jq for reliable parsing
 RUN set -eux; cd /tmp; \
-    RCON_LATEST=$(curl -sSf https://api.github.com/repos/gorcon/rcon-cli/releases/latest 2>&1 | jq -r '.assets[] | select(.name | contains("amd64_linux")) | .browser_download_url' | head -n1) || true; \
-    if [ -n "$RCON_LATEST" ]; then \
-        curl -sSL "$RCON_LATEST" -o rcon.tar.gz && tar -xzf rcon.tar.gz && \
-        mv rcon-*-amd64_linux/rcon /usr/local/bin/ 2>/dev/null && chmod +x /usr/local/bin/rcon || true; \
-    fi; \
+    curl -sSL https://github.com/gorcon/rcon-cli/releases/download/v0.10.3/rcon-0.10.3-amd64_linux.tar.gz -o rcon.tar.gz; \
+    tar -xzf rcon.tar.gz; \
+    mv rcon-0.10.3-amd64_linux/rcon /usr/local/bin/rcon; \
+    chmod +x /usr/local/bin/rcon; \
+    /usr/local/bin/rcon --version; \
     rm -rf /tmp/*
 
 # Provide a simple system-wide `proton` wrapper that launches the installed
