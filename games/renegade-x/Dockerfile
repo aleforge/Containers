@@ -15,7 +15,7 @@ LABEL org.opencontainers.image.description="Wine runtime and explicit TA patcher
 LABEL org.opencontainers.image.source="https://github.com/aleforge/containers"
 LABEL org.opencontainers.image.licenses=MIT
 
-ARG RENX_IMAGE_VERSION=0.1.8
+ARG RENX_IMAGE_VERSION=0.1.9
 
 USER root
 RUN mkdir -p /opt/renegade-x /home/container \

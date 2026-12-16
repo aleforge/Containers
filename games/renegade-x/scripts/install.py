@@ -89,6 +89,20 @@ def prepare_runtime_dirs(root):
         (root / relative).mkdir(parents=True, exist_ok=True)
 
 
+def purge_trashbin(root):
+    """Panel file deletes land in .trashbin (7-day grace). Full game/wine wipes
+    accumulate tens of GiB there; reclaim before/after install so disk limits stay sane."""
+    trash = contained(root, root / ".trashbin")
+    if not trash.exists():
+        return
+    size = sum(path.stat().st_size for path in trash.rglob("*") if path.is_file())
+    if size == 0 and not any(trash.iterdir()):
+        return
+    log(f"Purging panel trashbin ({size // 1024**3} GiB of deleted files).")
+    shutil.rmtree(trash, ignore_errors=True)
+    trash.mkdir(mode=0o755)
+
+
 def seed_default_rcon_port(game, port=7779):
     """Ship UDKRenegadeX.ini with a listen port; Default* still has RconPort=-1."""
     path = game / "UDKGame" / "Config" / "UDKRenegadeX.ini"
@@ -181,25 +195,36 @@ def install(root):
     # Wings' installation container normally runs as root. Wine must not create a root prefix.
     drop_to_volume_user(root)
     with exclusive(root):
+        # Wipe/reinstall via the panel moves game/.wine into .trashbin instead of
+        # deleting them. Clear that first or each reinstall stacks another ~15 GiB.
+        purge_trashbin(root)
+        for leftover in root.glob("game.prev*"):
+            log(f"Removing leftover {leftover.name}.")
+            shutil.rmtree(contained(root, leftover), ignore_errors=True)
+        for leftover in root.glob(".renx-staging-*"):
+            log(f"Removing abandoned staging dir {leftover.name}.")
+            shutil.rmtree(contained(root, leftover), ignore_errors=True)
+
         game = contained(root, root / "game")
         stage = contained(root, root / (".renx-staging-" + uuid.uuid4().hex))
-        backup_dir = contained(root, root / "backups" / ("install-" + timestamp()))
+        config_backup = contained(root, root / "backups" / ("config-" + timestamp()))
         helpers = download_helpers(root)
         if game.exists():
             if any(path.is_symlink() for path in game.rglob("*")):
                 raise RuntimeError("Remove symlinks from game/ before updating; no existing files were changed.")
             required = sum(path.stat().st_size for path in game.rglob("*") if path.is_file())
-            if shutil.disk_usage(root).free < required + 10 * 1024**3:
-                raise RuntimeError("Not enough free space for staging plus 10 GiB of update headroom.")
+            # Staging needs one extra full copy; do not keep a third copy as install backup.
+            if shutil.disk_usage(root).free < required + 5 * 1024**3:
+                raise RuntimeError("Not enough free space for staging plus 5 GiB of update headroom.")
             log("Copying the current installation to a staging directory.")
             shutil.copytree(game, stage)
         else:
             stage.mkdir()
         prepare_prefix = not prefix_ready(root)
         if prepare_prefix and (root / ".wine").exists():
-            log("Backing up the existing Wine prefix before changing runtime components.")
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(contained(root, root / ".wine"), backup_dir / ".wine", symlinks=True)
+            # Recreate prefix in place — do not keep a full .wine tree under backups/.
+            log("Removing the existing Wine prefix before rebuilding runtime components.")
+            shutil.rmtree(contained(root, root / ".wine"), ignore_errors=True)
         # Restore user INIs from the untouched live tree after the patcher finishes.
         # Default*.ini files always come from the newly downloaded release.
         required_files = ["Binaries/Win64/UDK.exe", "UDKGame/Config/DefaultEngine.ini",
@@ -251,29 +276,41 @@ def install(root):
             raise RuntimeError("The patcher did not produce the expected Win64 game layout; staging was retained.")
         old_config = game / "UDKGame" / "Config"
         if old_config.exists():
+            config_backup.mkdir(parents=True, exist_ok=True)
             for original in old_config.rglob("*.ini"):
                 if not original.name.casefold().startswith("default"):
-                    target = stage / "UDKGame" / "Config" / original.relative_to(old_config)
+                    rel = original.relative_to(old_config)
+                    target = stage / "UDKGame" / "Config" / rel
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(original, target)
+                    archived = config_backup / rel
+                    archived.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(original, archived)
         atomic_write(stage / ".renx-install.json", json.dumps({
             "installed_at": timestamp(), "image_version": os.environ.get("RENX_IMAGE_VERSION", "unknown"),
             "product": "renegade_x", "game_version_policy": "official patcher default channel",
         }, indent=2).encode())
+        previous = None
         try:
             if game.exists():
-                backup_dir.mkdir(parents=True, exist_ok=True)
-                game.rename(backup_dir / "game")
+                # Rename aside only long enough to put staging live, then delete.
+                # Keeping a full previous tree (or panel-trashing it) is what blew past 60 GiB.
+                previous = contained(root, root / (".renx-previous-" + uuid.uuid4().hex))
+                game.rename(previous)
             stage.rename(game)
         except BaseException:
-            if (backup_dir / "game").exists() and not game.exists():
-                (backup_dir / "game").rename(game)
+            if previous is not None and previous.exists() and not game.exists():
+                previous.rename(game)
             raise
+        if previous is not None and previous.exists():
+            log("Removing previous game tree after successful swap.")
+            shutil.rmtree(previous, ignore_errors=True)
         # Cold prefixes hang UDK at abslog=0 until one dedicated start succeeds; do that here.
         warm_first_boot(root, helpers)
+        purge_trashbin(root)
         log("Installation complete. No game server has been started.")
-        if backup_dir.exists():
-            log(f"Previous game files: {backup_dir.relative_to(root)}")
+        if config_backup.exists():
+            log(f"Previous non-Default INIs: {config_backup.relative_to(root)}")
 
 
 if __name__ == "__main__":
